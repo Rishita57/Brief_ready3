@@ -5,7 +5,7 @@
 ---
 
 ### Team Member 1
-- **Name:** `[Team Member 1 Name]`
+- **Name:** `RISHITA DEY`
 - **Role:** Product Lead & UX Designer
 - **Contributions:**
   - Defined problem framing, anti-assumption scoping framework, and user workflow.
@@ -15,7 +15,7 @@
 ---
 
 ### Team Member 2
-- **Name:** `[Team Member 2 Name]`
+- **Name:** `Eshika Garai`
 - **Role:** AI Engineer & Backend Architect
 - **Contributions:**
   - Integrated Google Gemini 2.5 Flash API with strict JSON schema validation (`core/analyzer.py`).
