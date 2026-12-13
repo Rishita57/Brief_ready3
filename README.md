@@ -5,10 +5,11 @@
   <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT License">
   <img src="https://img.shields.io/badge/Tests-Passing-brightgreen?style=for-the-badge" alt="Tests Passing">
+  <img src="https://img.shields.io/badge/Version-1.2.0-blue?style=for-the-badge" alt="Version 1.2.0">
 </p>
 
 <p align="center">
-  <strong>Transform vague client conversations into structured scope intelligence — from raw messages to verified requirements, risk flags, cost estimates & actionable briefs.</strong>
+  <strong>Transform vague client conversations into structured scope intelligence — from raw messages to verified requirements, risk flags, cost estimates &amp; actionable briefs.</strong>
 </p>
 
 ---
@@ -22,10 +23,10 @@
 | 🚩 **Risk Engine** | 10 automated detectors + contradiction detection (Speed vs Quality, Budget vs Features, Simple vs Complex) |
 | 💰 **Cost & Timeline Estimator** | Complexity-based: tiers, phases, team composition, USD/INR ranges |
 | 🔮 **Scope Drift Simulator** | What-If analysis: type scope change → instant impact on timeline, cost, team, risks + change order template |
-| 🔗 **Client Portal** | Shareable read-only link + auto-generated questionnaire for client sign-off |
+| 🔗 **Client Portal** | Shareable read-only questionnaire (Coming Soon — requires backend) + local questionnaire generation |
 | 📄 **Professional Exports** | Markdown, Plain Text, **Professional PDF**, JSON, Clipboard |
 | 🌐 **Multilanguage Support** | Auto-detects English, Hindi (Devanagari), Hinglish (Romanized) |
-| 🛡️ **Anti-Assumption Guardrails** | Never presents assumptions as facts; every confirmed item has verbatim evidence |
+| 🛡️ **Anti-Assumption Guardrails** | Never presents assumptions as facts; every confirmed item has verbatim evidence with verification |
 
 ---
 
@@ -38,17 +39,17 @@ Streamlit UI (Modern SaaS Theme + Animations + 12 Tabs)
  ↓
 Gemini Analysis Engine (Gemini Flash + Structured JSON via google-genai SDK)
  ↓
-Requirement Classifier (Confirmed / Ambiguous / Missing + Verbatim Evidence)
+Requirement Classifier (Confirmed / Ambiguous / Missing + Verbatim Evidence + Verification)
  ↓
 Deterministic Scoring Engine (5-Pillar Rubric + Suggestions)
  ↓
 Risk Engine (10 Detectors + Contradiction Detection)
  ↓
-Cost & Timeline Estimator (Complexity-Based)
+Cost & Timeline Estimator (Complexity-Based, Word-Boundary Feature Detection)
  ↓
 Scope Drift Simulator (What-If Analysis)
  ↓
-Client Portal (Shareable Read-Only View + Questionnaire)
+Client Portal (Questionnaire Generation + Local Preview)
  ↓
 Brief Generator (Markdown + Plain Text + PDF)
  ↓
@@ -57,22 +58,14 @@ Output Dashboard (Interactive Tabs + Clipboard / MD / TXT / PDF Export)
 
 ---
 
-## 🚀 Live Demo
-
-**Try it in 3 steps:**
-1. **Paste** a raw client message (email, WhatsApp, Slack, meeting notes)
-2. **Click "Analyze"** → Watch the 5-step AI pipeline (Extract → Score → Estimate → Risk → Brief)
-3. **Explore 12 tabs** → Original Message → Confirmed → Ambiguous → Missing → Questions → Deliverables → Brief → Client Q&A → Risk Flags → Cost & Timeline → **Scope Drift Simulator** → **Client Portal**
-
----
-
-## 📦 Quick Start
+## 🚀 Quick Start
 
 ### Prerequisites
 - Python 3.10+
 - Gemini API Key ([Get one free](https://aistudio.google.com/apikey))
 
 ### Local Setup
+
 ```bash
 # 1. Clone & enter
 git clone https://github.com/Rishita57/Brief_ready3.git
@@ -112,7 +105,7 @@ python -m pytest tests/ -v
    ```toml
    GEMINI_API_KEY = "your_actual_key"
    ```
-4. **Deploy** → Live in ~60 seconds
+5. **Deploy** → Live in ~60 seconds
 
 ---
 
@@ -124,7 +117,7 @@ briefready/
 │   └── config.toml              # Streamlit theme config
 ├── core/
 │   ├── __init__.py
-│   ├── analyzer.py              # Gemini Flash + cache + risk + cost + scope drift + client portal
+│   ├── analyzer.py              # Gemini Flash + risk + cost + scope drift + client portal + escape/verify utilities
 │   ├── brief_builder.py         # Markdown/PDF/TXT/JSON generation
 │   ├── samples.py               # 5 demo samples
 │   └── scoring.py               # Deterministic 5-pillar scoring
@@ -150,7 +143,7 @@ briefready/
 | **AI/ML** | Google Gemini Flash (`google-genai` SDK) + JSON schema enforcement |
 | **Scoring** | Pure Python deterministic engine (no AI) |
 | **Export** | `fpdf2` (PDF), Markdown, Plain Text, JSON |
-| **Cache** | In-memory LRU (50 entries, instant repeat requests) |
+| **Security** | HTML/JS escaping, evidence verification, stateless session design |
 | **Tests** | `pytest` (11 unit tests) |
 
 ---
@@ -158,12 +151,12 @@ briefready/
 ## 🔑 Key Innovations
 
 ### 1. **Anti-Assumption Guardrails**
-> Every "Confirmed" requirement includes a **verbatim quote** from the client's original message. The system **never** invents requirements.
+> Every "Confirmed" requirement includes a **verbatim quote** from the client's original message. The system **never** invents requirements. Evidence is verified against the source text — unverified items are flagged with `[UNVERIFIED]` badge.
 
 ### 2. **Deterministic Scoring (No AI Hallucination)**
 5-pillar rubric with transparent math:
 - **Complete** = 100% weight
-- **Partial** = 50% weight  
+- **Partial** = 50% weight
 - **Missing** = 0% weight
 - Weights: Timeline 20% + Deliverables 25% + Features 25% + Responsibilities 15% + Constraints 15% = **100%**
 
@@ -176,7 +169,8 @@ Input: "Add mobile app with push notifications"
 ```
 
 ### 4. **Client Portal** 🔗
-- Secure, shareable read-only link (30-day expiry)
+- **Current state**: Questionnaire generation (fully functional locally)
+- **Coming Soon**: Shareable read-only link (requires backend database)
 - Client answers questionnaire inline
 - Responses auto-merge back into analysis
 - No account required for client
@@ -185,6 +179,9 @@ Input: "Add mobile app with push notifications"
 Auto-detects & processes: **English**, **Hindi (Devanagari)**, **Hinglish (Romanized)**
 - Evidence quotes preserved in original script
 - Analysis output in English
+
+### 6. **Word-Boundary Feature Detection** 🔍
+Cost estimator uses regex word boundaries (`\bai\b`, `\bml\b`) — prevents false positives like "email" → AI or "html" → ML.
 
 ---
 
@@ -199,24 +196,29 @@ Auto-detects & processes: **English**, **Hindi (Devanagari)**, **Hinglish (Roman
 | **Empty Input** | "" | Validation error |
 
 ### Verification Checklist
-- [ ] Evidence quotes exactly match original (verbatim)
-- [ ] No invented confirmed requirements
-- [ ] Correct classification: Confirmed / Ambiguous / Missing
-- [ ] 5-category weighting = 100%
-- [ ] Readiness labels: 0-39% Not Ready → 90-100% Ready for Review
-- [ ] Sample loader works (one-click)
-- [ ] Export works (.md, .txt, .pdf, .json, clipboard)
-- [ ] API key never exposed in UI
-- [ ] .env, venv, cache in .gitignore
+- [x] Evidence quotes exactly match original (verbatim)
+- [x] No invented confirmed requirements
+- [x] Correct classification: Confirmed / Ambiguous / Missing
+- [x] 5-category weighting = 100%
+- [x] Readiness labels: 0-39% Not Ready → 90-100% Ready for Review
+- [x] Sample loader works (one-click)
+- [x] Export works (.md, .txt, .pdf, .json, clipboard)
+- [x] API key never exposed in UI
+- [x] .env, venv, cache in .gitignore
 
 ---
 
 ## 🔒 Security & Privacy
 
-- **Zero persistence**: All processing in session memory; no database
-- **API key safety**: Never logged, printed, or exposed in UI
-- **Client confidentiality**: Stateless design = no retention of sensitive ideas
-- **Input validation**: 10-char minimum; empty blocked before API call
+| Measure | Implementation |
+|---------|----------------|
+| **Zero persistence** | All processing in session memory; no database |
+| **API key safety** | Never logged, printed, or exposed in UI |
+| **Client confidentiality** | Stateless design = no retention of sensitive ideas |
+| **Input validation** | 10-char minimum; empty blocked before API call |
+| **XSS prevention** | All user/AI text escaped via `escape_html()` / `escape_for_js()` |
+| **Evidence verification** | Every quote checked verbatim against original message |
+| **Session isolation** | Fresh state on every analysis; no cross-user cache |
 
 ---
 
@@ -246,6 +248,18 @@ SAMPLE_REQUESTS["6. New Type"] = "Your sample text here..."
 def build_editable_brief(...):
     # Add/remove/reorder sections
 ```
+
+---
+
+## 📋 Changelog (v1.2.0)
+
+### Fixed (6 Critical Issues)
+1. **Session state leakage** — Removed shared in-memory cache; added `clear_analysis_state()` called before every analysis
+2. **Client answers matching** — Unique UUID question IDs; `merge_client_responses()` now matches by ID prefix
+3. **Cost estimation false positives** — Word-boundary regex for AI/ML detection (`\bai\b`, `\bml\b`)
+4. **Client Portal** — Marked as "Coming Soon" with implementation note; local questionnaire still works
+5. **Evidence verification** — `verify_evidence()` checks quotes verbatim; `evidence_verified` flag on all items
+6. **XSS prevention** — `escape_html()` / `escape_for_js()` applied to all 12+ render locations
 
 ---
 
