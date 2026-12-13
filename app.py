@@ -12,7 +12,7 @@ try:
 except Exception:
     pyperclip = None
 
-from core.analyzer import analyze_project_request, detect_language, generate_client_questionnaire, merge_client_responses, generate_risk_flags, estimate_cost_timeline, simulate_scope_change, generate_client_portal_link, generate_client_questionnaire_from_analysis
+from core.analyzer import analyze_project_request, detect_language, generate_client_questionnaire, merge_client_responses, generate_risk_flags, estimate_cost_timeline, simulate_scope_change, generate_client_portal_link, generate_client_questionnaire_from_analysis, escape_html, escape_for_js
 from core.brief_builder import build_editable_brief, markdown_to_plain_text, generate_pdf_brief, get_version_history, get_current_version
 from core.samples import SAMPLE_REQUESTS
 from core.scoring import calculate_completeness_score, get_improvement_suggestions
@@ -843,6 +843,19 @@ CUSTOM_CSS = """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 # --- SESSION STATE INITIALIZATION ---
+def clear_analysis_state():
+    """Clear all analysis-related session state for a fresh start."""
+    keys_to_clear = [
+        "analysis_result", "editable_brief", "score_data", "tier", "breakdown",
+        "suggestions", "show_results", "questionnaire", "client_responses",
+        "questionnaire_submitted", "risk_flags", "cost_estimate", "scope_simulation",
+        "client_portal", "client_questionnaire"
+    ]
+    for key in keys_to_clear:
+        if key in st.session_state:
+            del st.session_state[key]
+
+
 if "request_input" not in st.session_state:
     st.session_state.request_input = ""
 if "analysis_result" not in st.session_state:
@@ -1204,6 +1217,9 @@ if nav_section == "🚀 Brief Generator":
                 if not resolved_key:
                     st.error("⚠️ Missing Gemini API Key. Add it to .env file or Streamlit secrets.")
                 else:
+                    # CLEAR ALL PREVIOUS STATE before new analysis
+                    clear_analysis_state()
+                    
                     # Show loading animation with step progress
                     progress_placeholder = st.empty()
                     status_placeholder = st.empty()
@@ -1306,9 +1322,10 @@ if nav_section == "🚀 Brief Generator":
         # Original Client Message Section
         st.markdown('<div class="card animate-fade-in stagger-1">', unsafe_allow_html=True)
         st.markdown('<div class="card-header">📄 Original Client Message</div>', unsafe_allow_html=True)
+        original_text = escape_html(analysis.get("original_request", ""))
         st.markdown(f"""
         <div style="background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; font-family: 'Inter', sans-serif; line-height: 1.7; color: var(--text); white-space: pre-wrap;">
-            {analysis.get("original_request", request_text) if "original_request" in analysis else request_text}
+            {original_text}
         </div>
         """, unsafe_allow_html=True)
         st.markdown('</div>', unsafe_allow_html=True)
@@ -1394,11 +1411,15 @@ if nav_section == "🚀 Brief Generator":
                 for idx, item in enumerate(confirmed, 1):
                     cat = item.get("category", "General").lower()
                     cat_class = f"cat-{cat}" if cat in ["deliverable", "feature", "timeline", "audience", "constraint", "content"] else "cat-general"
+                    evidence = escape_html(item.get("evidence", ""))
+                    item_text = escape_html(item.get("item", ""))
+                    verified = item.get("evidence_verified", False)
+                    verified_badge = '<span class="badge badge-confirmed">✓ Verified</span>' if verified else '<span class="badge badge-missing">⚠ Unverified</span>'
                     st.markdown(
                         f'<div class="req-item animate-fade-in stagger-{min(idx, 8)}">'
-                        f'<div class="req-title">{idx}. {item.get("item", "")}</div>'
+                        f'<div class="req-title">{idx}. {item_text} {verified_badge}</div>'
                         f'<span class="req-category {cat_class}">{item.get("category", "General")}</span>'
-                        f'<div class="evidence-quote">"{item.get("evidence", "")}"</div>'
+                        f'<div class="evidence-quote">"{evidence}"</div>'
                         f'</div>',
                         unsafe_allow_html=True,
                     )
@@ -1420,11 +1441,16 @@ if nav_section == "🚀 Brief Generator":
             ambiguous = analysis.get("ambiguous_requirements", [])
             if ambiguous:
                 for idx, item in enumerate(ambiguous, 1):
+                    item_text = escape_html(item.get("item", ""))
+                    evidence = escape_html(item.get("evidence", ""))
+                    why_ambiguous = escape_html(item.get("why_ambiguous", ""))
+                    verified = item.get("evidence_verified", False)
+                    verified_badge = '<span class="badge badge-confirmed">✓ Quote Verified</span>' if verified else '<span class="badge badge-missing">⚠ Quote Unverified</span>'
                     st.markdown(
                         f'<div class="req-item animate-fade-in stagger-{min(idx, 8)}">'
-                        f'<div class="req-title">{idx}. {item.get("item", "")}</div>'
-                        f'<div class="evidence-quote">Quote: "{item.get("evidence", "")}"</div>'
-                        f'<div style="margin-top:0.5rem;color:#475569;"><strong>Why ambiguous:</strong> {item.get("why_ambiguous", "")}</div>'
+                        f'<div class="req-title">{idx}. {item_text} {verified_badge}</div>'
+                        f'<div class="evidence-quote">Quote: "{evidence}"</div>'
+                        f'<div style="margin-top:0.5rem;color:#475569;"><strong>Why ambiguous:</strong> {why_ambiguous}</div>'
                         f'</div>',
                         unsafe_allow_html=True,
                     )
@@ -1446,11 +1472,14 @@ if nav_section == "🚀 Brief Generator":
             missing = analysis.get("missing_information", [])
             if missing:
                 for idx, item in enumerate(missing, 1):
+                    item_text = escape_html(item.get("item", ""))
+                    category = escape_html(item.get("category", "Scope"))
+                    impact = escape_html(item.get("impact", ""))
                     st.markdown(
                         f'<div class="req-item animate-fade-in stagger-{min(idx, 8)}">'
-                        f'<div class="req-title">{idx}. {item.get("item", "")}</div>'
-                        f'<span class="req-category cat-general">{item.get("category", "Scope")}</span>'
-                        f'<div style="margin-top:0.5rem;color:#475569;"><strong>Impact:</strong> {item.get("impact", "")}</div>'
+                        f'<div class="req-title">{idx}. {item_text}</div>'
+                        f'<span class="req-category cat-general">{category}</span>'
+                        f'<div style="margin-top:0.5rem;color:#475569;"><strong>Impact:</strong> {impact}</div>'
                         f'</div>',
                         unsafe_allow_html=True,
                     )
@@ -1474,13 +1503,18 @@ if nav_section == "🚀 Brief Generator":
                 for idx, q in enumerate(questions, 1):
                     priority = q.get("priority", "High").lower()
                     prio_class = f"priority-{priority}" if priority in ["high", "medium", "low"] else "priority-high"
+                    category = escape_html(q.get("category", "Scope"))
+                    question_text = escape_html(q.get("question", ""))
+                    question_id = escape_html(q.get("id", ""))
+                    id_badge = f'<span class="question-category" style="background:#f1f5f9;color:#475569;">ID: {question_id}</span>' if question_id else ""
                     st.markdown(
                         f'<div class="question-item animate-fade-in stagger-{min(idx, 8)}">'
                         f'<div class="question-header">'
                         f'<span class="question-priority {prio_class}">{q.get("priority", "High")} Priority</span>'
-                        f'<span class="question-category">{q.get("category", "Scope")}</span>'
+                        f'<span class="question-category">{category}</span>'
+                        f'{id_badge}'
                         f'</div>'
-                        f'<div class="question-text">{q.get("question", "")}</div>'
+                        f'<div class="question-text">{question_text}</div>'
                         f'</div>',
                         unsafe_allow_html=True,
                     )
@@ -1499,11 +1533,12 @@ if nav_section == "🚀 Brief Generator":
                     status = item.get("status", "Needs Confirmation")
                     badge_class = "badge-confirmed" if status == "Confirmed" else "badge-ambiguous"
                     icon = "✅" if status == "Confirmed" else "⏳"
+                    deliverable = escape_html(item.get("deliverable", ""))
                     st.markdown(
                         f'<div class="req-item animate-fade-in stagger-{min(idx, 8)}" style="display:flex;align-items:center;gap:1rem;">'
                         f'<span style="font-size:1.5rem;">{icon}</span>'
                         f'<span class="badge {badge_class}" style="font-size:0.7rem;">{status}</span>'
-                        f'<span style="font-weight:500;color:var(--text);">{item.get("deliverable", "")}</span>'
+                        f'<span style="font-weight:500;color:var(--text);">{deliverable}</span>'
                         f'</div>',
                         unsafe_allow_html=True,
                     )
@@ -1824,29 +1859,37 @@ if nav_section == "🚀 Brief Generator":
                         severity_color = {"HIGH": "#ef4444", "MEDIUM": "#f59e0b", "LOW": "#3b82f6"}.get(risk.get("severity"), "#64748b")
                         severity_bg = {"HIGH": "#fef2f2", "MEDIUM": "#fffbeb", "LOW": "#eff6ff"}.get(risk.get("severity"), "#f8fafc")
                         
+                        title = escape_html(risk.get('title', 'Risk'))
+                        category = escape_html(risk.get('category', 'General'))
+                        risk_id = escape_html(risk.get('id', 'N/A'))
+                        description = escape_html(risk.get('description', ''))
+                        evidence = escape_html(risk.get('evidence', 'N/A'))
+                        mitigation = escape_html(risk.get('mitigation', 'No mitigation provided'))
+                        impact = escape_html(risk.get('impact', 'No impact assessment'))
+                        
                         st.markdown(f"""
                         <div class="req-item" style="border-left: 4px solid {severity_color}; background: {severity_bg};">
                             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
-                                <div class="req-title">{risk.get('title', 'Risk')}</div>
+                                <div class="req-title">{title}</div>
                                 <span class="badge" style="background: {severity_bg}; color: {severity_color}; border-color: {severity_color};">{risk.get('severity', 'MEDIUM')}</span>
                             </div>
                             <div style="color: var(--text-muted); margin-bottom: 0.75rem;">
-                                <strong>Category:</strong> {risk.get('category', 'General')} | 
-                                <strong>ID:</strong> {risk.get('id', 'N/A')}
+                                <strong>Category:</strong> {category} | 
+                                <strong>ID:</strong> {risk_id}
                             </div>
                             <div style="color: var(--text); margin-bottom: 0.75rem;">
-                                <strong>Description:</strong> {risk.get('description', '')}
+                                <strong>Description:</strong> {description}
                             </div>
                             <div style="color: var(--text-muted); margin-bottom: 0.75rem; font-size: 0.875rem;">
-                                <strong>Evidence:</strong> {risk.get('evidence', 'N/A')}
+                                <strong>Evidence:</strong> {evidence}
                             </div>
                             <div style="background: var(--bg); border-radius: var(--radius-sm); padding: 0.75rem; margin-bottom: 0.5rem;">
                                 <strong style="color: {severity_color};">🛡️ Mitigation:</strong> 
-                                <span style="color: var(--text);">{risk.get('mitigation', 'No mitigation provided')}</span>
+                                <span style="color: var(--text);">{mitigation}</span>
                             </div>
                             <div style="background: var(--warning-bg); border-radius: var(--radius-sm); padding: 0.75rem;">
                                 <strong style="color: #92400e;">⚠️ Impact if Ignored:</strong> 
-                                <span style="color: var(--text);">{risk.get('impact', 'No impact assessment')}</span>
+                                <span style="color: var(--text);">{impact}</span>
                             </div>
                         </div>
                         """, unsafe_allow_html=True)
@@ -2058,10 +2101,11 @@ if nav_section == "🚀 Brief Generator":
                     st.markdown("---")
                     
                     # Recommendation
+                    recommendation = escape_html(sim['recommendation'])
                     st.markdown(f"""
                     <div style="background: var(--primary-bg); border-left: 4px solid var(--primary); border-radius: var(--radius); padding: 1rem; margin: 1rem 0;">
                         <strong style="color: var(--primary);">💡 Recommendation:</strong>
-                        <span style="color: var(--text);">{sim['recommendation']}</span>
+                        <span style="color: var(--text);">{recommendation}</span>
                     </div>
                     """, unsafe_allow_html=True)
                     
@@ -2069,22 +2113,24 @@ if nav_section == "🚀 Brief Generator":
                     if sim["new_risks"]:
                         st.markdown("### ⚠️ New Risks Introduced")
                         for risk in sim["new_risks"]:
-                            st.markdown(f"- ⚠️ {risk}")
+                            st.markdown(f"- ⚠️ {escape_html(risk)}")
                     
                     # Team additions
                     if sim["impact"]["new_team_roles"]:
                         st.markdown("### 👥 Additional Team Roles Needed")
-                        roles_html = "".join([f'<span class="badge badge-confirmed">{role}</span>' for role in sim["impact"]["new_team_roles"]])
+                        roles_html = "".join([f'<span class="badge badge-confirmed">{escape_html(role)}</span>' for role in sim["impact"]["new_team_roles"]])
                         st.markdown(f'<div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">{roles_html}</div>', unsafe_allow_html=True)
                     
                     # Additional phases
                     if sim["impact"]["additional_phases"]:
                         st.markdown("### 📅 Additional Phases Required")
                         for phase in sim["impact"]["additional_phases"]:
+                            phase_name = escape_html(phase['name'])
+                            deliverables = " • ".join([escape_html(d) for d in phase['deliverables']])
                             st.markdown(f"""
                             <div class="req-item">
-                                <div class="req-title">{phase['name']} ({phase['weeks']} weeks)</div>
-                                <div style="color: var(--text-muted); font-size: 0.9rem;">{' • '.join(phase['deliverables'])}</div>
+                                <div class="req-title">{phase_name} ({phase['weeks']} weeks)</div>
+                                <div style="color: var(--text-muted); font-size: 0.9rem;">{deliverables}</div>
                             </div>
                             """, unsafe_allow_html=True)
                     
@@ -2115,15 +2161,8 @@ if nav_section == "🚀 Brief Generator":
                 col_portal1, col_portal2 = st.columns([2, 1])
                 
                 with col_portal1:
-                    st.markdown("""
-                    <div style="background: var(--success-bg); border: 1px solid var(--success); border-radius: var(--radius); padding: 1.5rem; margin-bottom: 1.5rem;">
-                        <h4 style="margin: 0 0 0.5rem; color: var(--success);">🔗 Client Portal Ready</h4>
-                        <p style="margin: 0; color: var(--text-muted);">Generate a secure, read-only link to share with your client. They can review the brief, answer questions, and sign off — all without an account.</p>
-                    </div>
-                    """, unsafe_allow_html=True)
-                    
                     if st.button("🔗 Generate Client Portal Link", type="primary", use_container_width=True):
-                        with st.spinner("Generating secure portal link..."):
+                        with st.spinner("Generating portal link..."):
                             portal = generate_client_portal_link(
                                 st.session_state.analysis_result,
                                 st.session_state.editable_brief
@@ -2133,22 +2172,43 @@ if nav_section == "🚀 Brief Generator":
                     
                     if st.session_state.get("client_portal"):
                         portal = st.session_state.client_portal
-                        st.markdown(f"""
-                        <div style="background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; margin-top: 1rem;">
-                            <h5 style="margin: 0 0 1rem; color: var(--text);">🔗 Portal Link</h5>
-                            <code style="background: var(--bg); padding: 0.75rem; border-radius: var(--radius); display: block; word-break: break-all; font-size: 0.85rem;">{portal['portal_url']}</code>
-                            <div style="margin-top: 1rem; display: flex; gap: 1rem; flex-wrap: wrap;">
-                                <span class="badge badge-confirmed">⏱️ Expires in {portal['expires_in_days']} days</span>
-                                <span class="badge badge-info">🔒 Read-only access</span>
+                        status = portal.get("status", "ready")
+                        
+                        if status == "coming_soon":
+                            st.warning("🚧 **Client Portal: Coming Soon**")
+                            st.info(portal.get("message", "This feature requires backend infrastructure."))
+                            st.markdown("### 📋 Implementation Note")
+                            st.code(portal.get("implementation_note", ""))
+                            
+                            # Still allow questionnaire generation for local use
+                            if st.button("📋 Generate Client Questionnaire (Local)", use_container_width=True):
+                                questionnaire = generate_client_questionnaire_from_analysis(st.session_state.analysis_result)
+                                st.session_state.client_questionnaire = questionnaire
+                                st.success("Questionnaire generated! Download below.")
+                        else:
+                            st.markdown(f"""
+                            <div style="background: var(--success-bg); border: 1px solid var(--success); border-radius: var(--radius); padding: 1.5rem; margin-bottom: 1.5rem;">
+                                <h4 style="margin: 0 0 0.5rem; color: var(--success);">🔗 Client Portal Ready</h4>
+                                <p style="margin: 0; color: var(--text-muted);">Generate a secure, read-only link to share with your client. They can review the brief, answer questions, and sign off — all without an account.</p>
                             </div>
-                        </div>
-                        """, unsafe_allow_html=True)
+                            """, unsafe_allow_html=True)
+                            
+                            st.markdown(f"""
+                            <div style="background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; margin-top: 1rem;">
+                                <h5 style="margin: 0 0 1rem; color: var(--text);">🔗 Portal Link</h5>
+                                <code style="background: var(--bg); padding: 0.75rem; border-radius: var(--radius); display: block; word-break: break-all; font-size: 0.85rem;">{escape_html(portal['portal_url'])}</code>
+                                <div style="margin-top: 1rem; display: flex; gap: 1rem; flex-wrap: wrap;">
+                                    <span class="badge badge-confirmed">⏱️ Expires in {portal['expires_in_days']} days</span>
+                                    <span class="badge badge-info">🔒 Read-only access</span>
+                                </div>
+                            </div>
+                            """, unsafe_allow_html=True)
+                            
+                            st.markdown("### 🎯 Client Can:")
+                            actions_html = "".join([f'<span class="badge badge-confirmed">{escape_html(action)}</span>' for action in portal["client_actions"]])
+                            st.markdown(f'<div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">{actions_html}</div>', unsafe_allow_html=True)
                         
-                        st.markdown("### 🎯 Client Can:")
-                        actions_html = "".join([f'<span class="badge badge-confirmed">{action}</span>' for action in portal["client_actions"]])
-                        st.markdown(f'<div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">{actions_html}</div>', unsafe_allow_html=True)
-                        
-                        # Generate questionnaire for client
+                        # Generate questionnaire for client (works locally)
                         if st.button("📋 Generate Client Questionnaire", use_container_width=True):
                             questionnaire = generate_client_questionnaire_from_analysis(st.session_state.analysis_result)
                             st.session_state.client_questionnaire = questionnaire
@@ -2157,16 +2217,16 @@ if nav_section == "🚀 Brief Generator":
                     if st.session_state.get("client_questionnaire"):
                         q = st.session_state.client_questionnaire
                         st.markdown("---")
-                        st.markdown(f"### 📋 {q['title']}")
-                        st.caption(q['intro'])
+                        st.markdown(f"### 📋 {escape_html(q['title'])}")
+                        st.caption(escape_html(q['intro']))
                         
                         # Show questionnaire preview
                         for section in q["sections"]:
-                            st.markdown(f"#### {section['title']}")
-                            st.caption(section.get("description", ""))
+                            st.markdown(f"#### {escape_html(section['title'])}")
+                            st.caption(escape_html(section.get("description", "")))
                             for field in section["fields"]:
                                 req = " *" if field.get("required") else ""
-                                st.text_input(f"{field['label']}{req}", key=f"preview_{field['id']}", placeholder=field.get("placeholder", ""))
+                                st.text_input(f"{escape_html(field['label'])}{req}", key=f"preview_{field['id']}", placeholder=escape_html(field.get("placeholder", "")))
                         
                         st.download_button(
                             "📥 Download Questionnaire (JSON)",
@@ -2177,38 +2237,43 @@ if nav_section == "🚀 Brief Generator":
                         )
                 
                 with col_portal2:
-                    st.markdown("### 📊 Portal Analytics")
-                    st.markdown("""
-                    <div class="metric-card" style="border-left: 4px solid var(--success);">
-                        <div class="metric-value" style="color: var(--success);">30 days</div>
-                        <div class="metric-label">Link Expires</div>
-                    </div>
-                    """, unsafe_allow_html=True)
-                    
-                    st.markdown("""
-                    <div class="metric-card" style="border-left: 4px solid var(--primary);">
-                        <div class="metric-value" style="color: var(--primary);">🔒</div>
-                        <div class="metric-label">Secure Token</div>
-                    </div>
-                    """, unsafe_allow_html=True)
-                    
-                    st.markdown("""
-                    <div class="metric-card" style="border-left: 4px solid var(--warning);">
-                        <div class="metric-value" style="color: var(--warning);">📱</div>
-                        <div class="metric-label">Mobile Friendly</div>
-                    </div>
-                    """, unsafe_allow_html=True)
-                    
-                    st.markdown("---")
-                    st.markdown("### 🔐 Security Features")
-                    st.markdown("""
-                    - ✅ Signed JWT token (production)
-                    - ✅ 30-day expiry
-                    - ✅ Read-only by default
-                    - ✅ No account required for client
-                    - ✅ Audit trail of client actions
-                    - ✅ GDPR compliant data handling
-                    """)
+                    st.markdown("### 📊 Portal Status")
+                    if st.session_state.get("client_portal"):
+                        portal = st.session_state.client_portal
+                        if portal.get("status") == "coming_soon":
+                            st.markdown("""
+                            <div class="metric-card" style="border-left: 4px solid var(--warning);">
+                                <div class="metric-value" style="color: var(--warning);">🚧</div>
+                                <div class="metric-label">Coming Soon</div>
+                            </div>
+                            """, unsafe_allow_html=True)
+                            st.markdown("""
+                            <div class="metric-card" style="border-left: 4px solid var(--primary);">
+                                <div class="metric-value" style="color: var(--primary);">📋</div>
+                                <div class="metric-label">Questionnaire Works</div>
+                            </div>
+                            """, unsafe_allow_html=True)
+                        else:
+                            st.markdown("""
+                            <div class="metric-card" style="border-left: 4px solid var(--success);">
+                                <div class="metric-value" style="color: var(--success);">30 days</div>
+                                <div class="metric-label">Link Expires</div>
+                            </div>
+                            """, unsafe_allow_html=True)
+                            st.markdown("""
+                            <div class="metric-card" style="border-left: 4px solid var(--primary);">
+                                <div class="metric-value" style="color: var(--primary);">🔒</div>
+                                <div class="metric-label">Secure Token</div>
+                            </div>
+                            """, unsafe_allow_html=True)
+                            st.markdown("""
+                            <div class="metric-card" style="border-left: 4px solid var(--warning);">
+                                <div class="metric-value" style="color: var(--warning);">📱</div>
+                                <div class="metric-label">Mobile Friendly</div>
+                            </div>
+                            """, unsafe_allow_html=True)
+                    else:
+                        st.info("Generate portal to see status.")
             else:
                 st.info("Run an analysis first to generate a client portal link.")
             

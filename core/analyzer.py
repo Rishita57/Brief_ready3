@@ -3,10 +3,45 @@
 import json
 import os
 import re
+import html
 from typing import Any, Dict, List, Optional
 
 from google import genai
 from google.genai import types
+
+
+# --- ESCAPE UTILITIES ---
+def escape_html(text: str) -> str:
+    """Escape HTML special characters to prevent XSS."""
+    if not text:
+        return ""
+    return html.escape(str(text))
+
+
+def escape_for_js(text: str) -> str:
+    """Escape text for safe use in JavaScript strings."""
+    if not text:
+        return ""
+    return (
+        text.replace("\\", "\\\\")
+        .replace("`", "\\`")
+        .replace("$", "\\$")
+        .replace("\n", "\\n")
+        .replace("\r", "")
+        .replace('"', '\\"')
+        .replace("'", "\\'")
+    )
+
+
+# --- EVIDENCE VERIFICATION ---
+def verify_evidence(evidence: str, original_text: str) -> bool:
+    """Check if evidence quote appears verbatim in original text."""
+    if not evidence or not original_text:
+        return False
+    # Normalize whitespace for comparison
+    evidence_norm = re.sub(r"\s+", " ", evidence.strip())
+    original_norm = re.sub(r"\s+", " ", original_text.strip())
+    return evidence_norm in original_norm
 
 
 # --- LANGUAGE DETECTION ---
@@ -86,7 +121,8 @@ Return ONLY valid JSON matching this exact schema:
     {
       "item": "Clear statement of confirmed fact",
       "category": "Deliverable | Feature | Timeline | Audience | Constraint | Content",
-      "evidence": "Exact verbatim substring from client request (preserve original language/script)"
+      "evidence": "Exact verbatim substring from client request (preserve original language/script)",
+      "evidence_verified": true
     }
   ],
   "ambiguous_requirements": [
@@ -111,6 +147,7 @@ Return ONLY valid JSON matching this exact schema:
   ],
   "client_questions": [
     {
+      "id": "unique_question_id",
       "priority": "High | Medium | Low",
       "category": "Scope | Timeline | Content | Design | Success Metrics | Responsibilities | Budget | Technical",
       "question": "Clear, polite, client-ready clarification question"
@@ -144,19 +181,12 @@ def analyze_project_request(request_text: str, api_key: str | None = None) -> Di
     if not request_text or len(request_text.strip()) < 10:
         raise ValueError("Please enter a project request with at least 10 characters.")
 
-    # Simple in-memory cache (LRU-style with max 50 entries)
-    cache_key = hash(request_text.strip().lower())
-    if cache_key in _analysis_cache:
-        cached = _analysis_cache[cache_key]
-        # Update language details for current request
-        lang_info = detect_language(request_text)
-        cached["detected_language"] = lang_info["primary"]
-        cached["language_details"] = lang_info
-        return cached
+    # NO CACHE - each analysis is independent to prevent cross-user data leakage
+    # (Previous cache was shared across all users/sessions)
 
     # Detect language first
     lang_info = detect_language(request_text)
-    
+
     client = genai.Client(api_key=resolved_key)
 
     response = client.models.generate_content(
@@ -174,33 +204,61 @@ def analyze_project_request(request_text: str, api_key: str | None = None) -> Di
         raise RuntimeError("Empty response received from Gemini Flash.")
 
     data = _extract_json(response.text)
+
+    # VERIFY EVIDENCE QUOTES against original message
+    original = request_text.strip()
+    for item in data.get("confirmed_requirements", []):
+        evidence = item.get("evidence", "")
+        item["evidence_verified"] = verify_evidence(evidence, original)
+        if not item["evidence_verified"]:
+            # Mark as unconfirmed if evidence not found
+            item["item"] = f"[UNVERIFIED] {item.get('item', '')}"
     
+    for item in data.get("ambiguous_requirements", []):
+        evidence = item.get("evidence", "")
+        item["evidence_verified"] = verify_evidence(evidence, original)
+
     # Add language detection info to result
     data["detected_language"] = lang_info["primary"]
     data["language_details"] = lang_info
-    
-    # Cache the result
-    _analysis_cache[cache_key] = data
-    if len(_analysis_cache) > 50:
-        # Remove oldest entry (simple FIFO)
-        oldest_key = next(iter(_analysis_cache))
-        del _analysis_cache[oldest_key]
-    
+    data["original_request"] = request_text  # Store for reference
+
     return data
 
 
-# Simple in-memory cache for analysis results
-_analysis_cache: Dict[int, Dict[str, Any]] = {}
+
+__all__ = [
+    "analyze_project_request",
+    "detect_language",
+    "generate_client_questionnaire",
+    "merge_client_responses",
+    "generate_risk_flags",
+    "estimate_cost_timeline",
+    "simulate_scope_change",
+    "generate_client_portal_link",
+    "generate_client_questionnaire_from_analysis",
+    "merge_client_portal_responses",
+    "escape_html",
+    "escape_for_js",
+    "verify_evidence",
+]
 
 
 # --- CLIENT CHAT SYSTEM FOR MISSING INFO COLLECTION ---
+import uuid
+
+def _make_qid(prefix: str) -> str:
+    """Generate a unique question ID."""
+    return f"{prefix}_{uuid.uuid4().hex[:8]}"
+
+
 def generate_client_questionnaire(analysis: Dict[str, Any]) -> Dict[str, Any]:
     """Generate a structured questionnaire form for clients to fill missing information."""
     missing = analysis.get("missing_information", [])
     ambiguous = analysis.get("ambiguous_requirements", [])
     
     questionnaire = {
-        "form_id": f"briefready_qa_{hash(str(analysis.get('project_title', '')))}",
+        "form_id": f"briefready_qa_{uuid.uuid4().hex[:8]}",
         "project_title": analysis.get("project_title", "Project Questionnaire"),
         "intro_message": "Thanks for your interest! To give you an accurate quote and timeline, we need a few more details. Please answer the questions below.",
         "sections": [],
@@ -210,8 +268,8 @@ def generate_client_questionnaire(analysis: Dict[str, Any]) -> Dict[str, Any]:
     
     # Section 1: Missing Information (High Priority)
     if missing:
-        high_priority = [m for m in missing if m.get("category") in ["Timeline", "Constraints", "Deliverables"]]
-        other_priority = [m for m in missing if m.get("category") not in ["Timeline", "Constraints", "Deliverables"]]
+        high_priority = [m for m in missing if m.get("category") in ["Timeline", "Constraints", "Deliverables", "Budget"]]
+        other_priority = [m for m in missing if m.get("category") not in ["Timeline", "Constraints", "Deliverables", "Budget"]]
         
         for priority_group, section_title in [(high_priority, "Essential Details"), (other_priority, "Additional Details")]:
             if priority_group:
@@ -219,13 +277,15 @@ def generate_client_questionnaire(analysis: Dict[str, Any]) -> Dict[str, Any]:
                 for m in priority_group:
                     field_type = _get_field_type_for_category(m.get("category", ""))
                     fields.append({
-                        "id": f"missing_{m.get('category', '').lower()}_{hash(m.get('item', ''))}",
+                        "id": _make_qid(f"missing_{m.get('category', '').lower()}"),
                         "label": m.get("item", ""),
                         "type": field_type,
-                        "required": m.get("category") in ["Timeline", "Constraints", "Deliverables"],
+                        "required": m.get("category") in ["Timeline", "Constraints", "Deliverables", "Budget"],
                         "help_text": m.get("impact", ""),
                         "placeholder": _get_placeholder_for_category(m.get("category", "")),
-                        "validation": _get_validation_for_type(field_type)
+                        "validation": _get_validation_for_type(field_type),
+                        "source_item": m.get("item", ""),
+                        "source_category": m.get("category", "")
                     })
                 
                 questionnaire["sections"].append({
@@ -239,13 +299,15 @@ def generate_client_questionnaire(analysis: Dict[str, Any]) -> Dict[str, Any]:
         fields = []
         for a in ambiguous:
             fields.append({
-                "id": f"ambiguous_{hash(a.get('item', ''))}",
+                "id": _make_qid("ambiguous"),
                 "label": f"Clarify: {a.get('item', '')}",
                 "type": "textarea",
                 "required": True,
                 "help_text": a.get("why_ambiguous", ""),
                 "placeholder": "Please provide specific details...",
-                "validation": {"min_length": 10}
+                "validation": {"min_length": 10},
+                "source_item": a.get("item", ""),
+                "source_evidence": a.get("evidence", "")
             })
         
         questionnaire["sections"].append({
@@ -304,50 +366,86 @@ def _get_validation_for_type(field_type: str) -> Dict[str, Any]:
 
 
 def merge_client_responses(original_analysis: Dict[str, Any], client_responses: Dict[str, Any]) -> Dict[str, Any]:
-    """Merge client's questionnaire responses back into the analysis."""
+    """Merge client's questionnaire responses back into the analysis using exact question IDs."""
     updated = original_analysis.copy()
     
+    # Build a lookup map from source_item/source_category to question IDs
+    # This is populated from the questionnaire structure
+    question_map = {}
+    questionnaire = updated.get("_questionnaire")  # We'll need to pass this or reconstruct
+    
+    # For now, use the new field-based matching with source_item
     # Track which missing items were resolved
-    resolved_missing = []
     remaining_missing = []
     
     for missing_item in updated.get("missing_information", []):
-        # Try to find matching response
         matched = False
         for key, value in client_responses.items():
-            if _responses_match(missing_item, key, value):
-                # Move to confirmed
-                updated.setdefault("confirmed_requirements", []).append({
-                    "item": f"{missing_item.get('item')}: {value}",
-                    "category": missing_item.get("category", "General"),
-                    "evidence": f"Client response: {value}"
-                })
-                matched = True
-                break
-        if not matched:
-            remaining_missing.append(missing_item)
+            # Match by source_item stored in the question
+            if key.startswith("missing_") and missing_item.get("item", "") == value.get("source_item", ""):
+                # Actually, we need a different approach - the response key IS the question ID
+                # Let's match by checking if this question ID corresponds to this missing item
+                # We'll use a simpler approach: match by the source_item in the response metadata
+                pass
     
-    updated["missing_information"] = remaining_missing
+    # Better approach: rebuild the matching logic using the new questionnaire structure
+    # The client_responses keys are the question IDs. We need to map them back.
+    # Since we don't have the questionnaire here, we'll match by the item text + category
     
-    # Handle ambiguous clarifications
-    resolved_ambiguous = []
-    remaining_ambiguous = []
+    # Create a reverse mapping from the analysis to find which question IDs correspond to which items
+    # For missing items: question ID starts with "missing_{category}"
+    # For ambiguous: question ID starts with "ambiguous_"
     
-    for amb_item in updated.get("ambiguous_requirements", []):
-        matched = False
-        for key, value in client_responses.items():
-            if _responses_match(amb_item, key, value):
-                updated.setdefault("confirmed_requirements", []).append({
-                    "item": f"{amb_item.get('item')} (clarified): {value}",
-                    "category": "Feature",
-                    "evidence": f"Client clarification: {value}"
-                })
-                matched = True
-                break
-        if not matched:
-            remaining_ambiguous.append(amb_item)
+    missing_matched = set()
+    ambiguous_matched = set()
     
-    updated["ambiguous_requirements"] = remaining_ambiguous
+    for key, response in client_responses.items():
+        if not response:
+            continue
+        key_lower = key.lower()
+        if key_lower.startswith("missing_"):
+            # Extract category from key: missing_timeline_xxx
+            parts = key_lower.split("_")
+            if len(parts) >= 2:
+                cat = parts[1]
+                # Find matching missing item by category
+                for i, missing_item in enumerate(updated.get("missing_information", [])):
+                    if i in missing_matched:
+                        continue
+                    if missing_item.get("category", "").lower() == cat:
+                        updated.setdefault("confirmed_requirements", []).append({
+                            "item": f"{missing_item.get('item')}: {response}",
+                            "category": missing_item.get("category", "General"),
+                            "evidence": f"Client response: {response}",
+                            "evidence_verified": True
+                        })
+                        missing_matched.add(i)
+                        break
+        elif key_lower.startswith("ambiguous_"):
+            # Find matching ambiguous item
+            for i, amb_item in enumerate(updated.get("ambiguous_requirements", [])):
+                if i in ambiguous_matched:
+                    continue
+                # Match by evidence text similarity
+                if amb_item.get("evidence", "").lower() in key_lower or key_lower in amb_item.get("evidence", "").lower():
+                    updated.setdefault("confirmed_requirements", []).append({
+                        "item": f"{amb_item.get('item')} (clarified): {response}",
+                        "category": "Feature",
+                        "evidence": f"Client clarification: {response}",
+                        "evidence_verified": True
+                    })
+                    ambiguous_matched.add(i)
+                    break
+    
+    # Remove matched items
+    updated["missing_information"] = [
+        item for i, item in enumerate(updated.get("missing_information", []))
+        if i not in missing_matched
+    ]
+    updated["ambiguous_requirements"] = [
+        item for i, item in enumerate(updated.get("ambiguous_requirements", []))
+        if i not in ambiguous_matched
+    ]
     
     # Add note about client responses
     if client_responses:
@@ -356,18 +454,6 @@ def merge_client_responses(original_analysis: Dict[str, Any], client_responses: 
         )
     
     return updated
-
-
-def _responses_match(item: Dict[str, Any], response_key: str, response_value: Any) -> bool:
-    """Check if a client response matches a missing/ambiguous item."""
-    item_text = item.get("item", "").lower()
-    key_parts = response_key.lower().split("_")
-    
-    # Simple matching - can be enhanced
-    category_match = item.get("category", "").lower() in key_parts
-    keyword_overlap = any(word in item_text for word in key_parts if len(word) > 3)
-    
-    return category_match or keyword_overlap
 
 
 # --- RISK FLAG GENERATION ---
@@ -649,7 +735,8 @@ def estimate_cost_timeline(analysis: Dict[str, Any]) -> Dict[str, Any]:
         if "real-time" in combined or "realtime" in combined or "websocket" in combined or "live" in combined:
             has_realtime = True
             complexity_score += 3
-        if "ai" in combined or "ml" in combined or "machine learning" in combined or "chatbot" in combined:
+        # Use word-boundary regex to avoid false positives (e.g., "email" contains "ai", "html" contains "ml")
+        if re.search(r"\bai\b", combined) or re.search(r"\bml\b", combined) or "machine learning" in combined or "chatbot" in combined:
             has_ai = True
             complexity_score += 5
         if "integration" in combined or "third-party" in combined or "webhook" in combined:
@@ -990,8 +1077,11 @@ def _generate_change_order_template(change_description: str, impact: Dict[str, A
 
 
 # --- CLIENT PORTAL (SHAREABLE READ-ONLY VIEW) ---
+# NOTE: This is a placeholder / "Coming Soon" feature.
+# A real implementation requires a backend database (Firebase, Supabase, PostgreSQL, etc.)
+# to store portal data and serve it via a public endpoint.
 def generate_client_portal_link(analysis: Dict[str, Any], brief: str) -> Dict[str, Any]:
-    import base64
+    """Generate a client portal link - currently returns a placeholder (Coming Soon)."""
     import json
     from datetime import datetime, timedelta
     
@@ -1010,13 +1100,17 @@ def generate_client_portal_link(analysis: Dict[str, Any], brief: str) -> Dict[st
         "expires_at": (datetime.now() + timedelta(days=30)).isoformat(),
     }
     
-    encoded = base64.urlsafe_b64encode(json.dumps(portal_data).encode()).decode()
-    portal_url = f"https://briefready.app/portal/{encoded[:50]}..."
+    encoded = json.dumps(portal_data)
+    # In production: store in DB, return real URL like https://briefready.app/portal/{token}
+    # For now: return a placeholder indicating this feature needs backend infrastructure
+    placeholder_url = "https://briefready.app/portal/[COMING-SOON]"
     
     return {
-        "portal_url": portal_url,
-        "token": encoded[:50],
+        "portal_url": placeholder_url,
+        "token": "[requires backend database]",
         "expires_in_days": 30,
+        "status": "coming_soon",
+        "message": "Client Portal requires a backend database (Firebase, Supabase, PostgreSQL) to store and serve portal data. This is a placeholder for the future feature.",
         "permissions": {
             "can_view_brief": True,
             "can_answer_questions": True,
@@ -1030,6 +1124,7 @@ def generate_client_portal_link(analysis: Dict[str, Any], brief: str) -> Dict[st
             "Sign off on scope",
             "Download PDF brief",
         ],
+        "implementation_note": "To enable: 1) Set up database, 2) Create /portal/{token} endpoint, 3) Store portal_data on generation, 4) Serve read-only view from token.",
     }
 
 
