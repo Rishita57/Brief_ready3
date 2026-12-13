@@ -849,7 +849,7 @@ def clear_analysis_state():
         "analysis_result", "editable_brief", "score_data", "tier", "breakdown",
         "suggestions", "show_results", "questionnaire", "client_responses",
         "questionnaire_submitted", "risk_flags", "cost_estimate", "scope_simulation",
-        "client_portal", "client_questionnaire"
+        "client_portal", "client_questionnaire", "base_analysis"
     ]
     for key in keys_to_clear:
         if key in st.session_state:
@@ -900,14 +900,7 @@ def show_toast(message: str, type_: str = "info"):
 
 def render_copy_button(text_to_copy: str, button_label: str = "📋 Copy Brief to Clipboard") -> None:
     """Render reliable browser-side clipboard copy button."""
-    escaped = (
-        text_to_copy.replace("\\", "\\\\")
-        .replace("`", "\\`")
-        .replace("$", "\\$")
-        .replace("\n", "\\n")
-        .replace("\r", "")
-        .replace('"', '\\"')
-    )
+    js_text = json.dumps(text_to_copy).replace("<", "\\u003c")
     html_code = f"""
     <div style="display:flex;align-items:center;gap:10px;">
         <button id="copy-btn" onclick="copyBrief()" style="
@@ -927,7 +920,7 @@ def render_copy_button(text_to_copy: str, button_label: str = "📋 Copy Brief t
     </div>
     <script>
         function copyBrief() {{
-            const text = `{escaped}`;
+            const text = {js_text};
             const btn = document.getElementById('copy-btn');
             const status = document.getElementById('copy-status');
             const original = btn.innerText;
@@ -1257,6 +1250,7 @@ if nav_section == "🚀 Brief Generator":
                         suggestions = get_improvement_suggestions(breakdown)
                         
                         st.session_state.analysis_result = analysis
+                        st.session_state.base_analysis = analysis
                         st.session_state.risk_flags = risk_flags
                         st.session_state.score_data = score
                         st.session_state.tier = tier
@@ -1418,7 +1412,7 @@ if nav_section == "🚀 Brief Generator":
                     st.markdown(
                         f'<div class="req-item animate-fade-in stagger-{min(idx, 8)}">'
                         f'<div class="req-title">{idx}. {item_text} {verified_badge}</div>'
-                        f'<span class="req-category {cat_class}">{item.get("category", "General")}</span>'
+                        f'<span class="req-category {cat_class}">{escape_html(item.get("category", "General"))}</span>'
                         f'<div class="evidence-quote">"{evidence}"</div>'
                         f'</div>',
                         unsafe_allow_html=True,
@@ -1510,7 +1504,7 @@ if nav_section == "🚀 Brief Generator":
                     st.markdown(
                         f'<div class="question-item animate-fade-in stagger-{min(idx, 8)}">'
                         f'<div class="question-header">'
-                        f'<span class="question-priority {prio_class}">{q.get("priority", "High")} Priority</span>'
+                        f'<span class="question-priority {prio_class}">{escape_html(q.get("priority", "High"))} Priority</span>'
                         f'<span class="question-category">{category}</span>'
                         f'{id_badge}'
                         f'</div>'
@@ -1537,7 +1531,7 @@ if nav_section == "🚀 Brief Generator":
                     st.markdown(
                         f'<div class="req-item animate-fade-in stagger-{min(idx, 8)}" style="display:flex;align-items:center;gap:1rem;">'
                         f'<span style="font-size:1.5rem;">{icon}</span>'
-                        f'<span class="badge {badge_class}" style="font-size:0.7rem;">{status}</span>'
+                        f'<span class="badge {badge_class}" style="font-size:0.7rem;">{escape_html(status)}</span>'
                         f'<span style="font-weight:500;color:var(--text);">{deliverable}</span>'
                         f'</div>',
                         unsafe_allow_html=True,
@@ -1627,8 +1621,8 @@ if nav_section == "🚀 Brief Generator":
             if questionnaire:
                 st.markdown(f"""
                 <div style="background: var(--primary-bg); border: 1px solid var(--primary-light); border-radius: var(--radius); padding: 1.5rem; margin-bottom: 1.5rem;">
-                    <h4 style="margin: 0 0 0.5rem; color: var(--primary-dark);">{questionnaire['project_title']}</h4>
-                    <p style="margin: 0; color: var(--text-muted);">{questionnaire['intro_message']}</p>
+                    <h4 style="margin: 0 0 0.5rem; color: var(--primary-dark);">{escape_html(questionnaire['project_title'])}</h4>
+                    <p style="margin: 0; color: var(--text-muted);">{escape_html(questionnaire['intro_message'])}</p>
                 </div>
                 """, unsafe_allow_html=True)
                 
@@ -1679,14 +1673,14 @@ if nav_section == "🚀 Brief Generator":
                                 elif field_type == "number":
                                     value = st.number_input(
                                         f"{label}{required_mark}",
-                                        value=st.session_state.client_responses.get(field_id, 0),
+                                        value=int(st.session_state.client_responses.get(field_id) or 0),
                                         min_value=validation.get("min", 0),
                                         help=help_text,
                                         key=f"form_{field_id}"
                                     )
                                     value = str(value) if value else ""
                                 elif field_type == "select":
-                                    options = _get_select_options(field.get("category", ""))
+                                    options = _get_select_options(field.get("source_category", ""))
                                     value = st.selectbox(
                                         f"{label}{required_mark}",
                                         options=[""] + options,
@@ -1695,17 +1689,17 @@ if nav_section == "🚀 Brief Generator":
                                         key=f"form_{field_id}"
                                     )
                                 elif field_type == "multiselect":
-                                    options = _get_multiselect_options(field.get("category", ""))
+                                    options = _get_multiselect_options(field.get("source_category", ""))
                                     value = st.multiselect(
                                         f"{label}{required_mark}",
                                         options=options,
-                                        default=st.session_state.client_responses.get(field_id, []),
+                                        default=[o for o in options if o in st.session_state.client_responses.get(field_id, "")],
                                         help=help_text,
                                         key=f"form_{field_id}"
                                     )
                                     value = ", ".join(value) if value else ""
                                 elif field_type == "checkbox":
-                                    options = _get_checkbox_options(field.get("category", ""))
+                                    options = _get_checkbox_options(field.get("source_category", ""))
                                     value = []
                                     for opt in options:
                                         checked = st.checkbox(
@@ -1770,9 +1764,12 @@ if nav_section == "🚀 Brief Generator":
                     with col2:
                         if st.button("📄 Regenerate Brief with Updates", type="primary", use_container_width=True):
                             # Merge responses and regenerate
+                            if "base_analysis" not in st.session_state:
+                                st.session_state.base_analysis = st.session_state.analysis_result
                             updated_analysis = merge_client_responses(
-                                st.session_state.analysis_result,
-                                st.session_state.client_responses
+                                st.session_state.base_analysis,
+                                st.session_state.client_responses,
+                                st.session_state.questionnaire
                             )
                             st.session_state.analysis_result = updated_analysis
                             
@@ -1786,6 +1783,10 @@ if nav_section == "🚀 Brief Generator":
                             st.session_state.breakdown = breakdown
                             st.session_state.suggestions = suggestions
                             st.session_state.editable_brief = brief
+                            
+                            # Regenerate risk flags and clear cost estimate
+                            st.session_state.risk_flags = generate_risk_flags(updated_analysis)
+                            st.session_state.pop("cost_estimate", None)
                             
                             show_toast("✅ Brief updated with client responses!", "success")
                             st.rerun()

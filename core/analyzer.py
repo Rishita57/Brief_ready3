@@ -44,6 +44,12 @@ def verify_evidence(evidence: str, original_text: str) -> bool:
     return evidence_norm in original_norm
 
 
+# --- WORD-BOUNDARY HELPER FOR ESTIMATION ---
+def _has_word(text: str, *words: str) -> bool:
+    """True only for whole words (also plural / -ing), so 'email' is not 'ai'."""
+    return any(re.search(rf"\b{re.escape(w)}(s|es|ing)?\b", text) for w in words)
+
+
 # --- LANGUAGE DETECTION ---
 def detect_language(text: str) -> Dict[str, Any]:
     """Detect if text is English, Hindi (Devanagari), Hinglish (Romanized Hindi), or mixed."""
@@ -128,6 +134,7 @@ Return ONLY valid JSON matching this exact schema:
   "ambiguous_requirements": [
     {
       "item": "What is ambiguous",
+      "category": "Deliverable | Feature | Timeline | Content | Constraint",
       "evidence": "Exact verbatim substring from client request (preserve original language/script)",
       "why_ambiguous": "Concrete explanation of why this creates scope risk"
     }
@@ -207,13 +214,22 @@ def analyze_project_request(request_text: str, api_key: str | None = None) -> Di
 
     # VERIFY EVIDENCE QUOTES against original message
     original = request_text.strip()
+    verified, unverified = [], []
     for item in data.get("confirmed_requirements", []):
-        evidence = item.get("evidence", "")
-        item["evidence_verified"] = verify_evidence(evidence, original)
-        if not item["evidence_verified"]:
-            # Mark as unconfirmed if evidence not found
-            item["item"] = f"[UNVERIFIED] {item.get('item', '')}"
-    
+        if verify_evidence(item.get("evidence", ""), original):
+            item["evidence_verified"] = True
+            verified.append(item)
+        else:
+            # No real quote: not a fact. Ask the client about it instead.
+            unverified.append({
+                "item": item.get("item", ""),
+                "category": item.get("category", ""),
+                "evidence": "",
+                "why_ambiguous": "Not backed by the client's own words. Please confirm.",
+            })
+    data["confirmed_requirements"] = verified
+    data["ambiguous_requirements"] = data.get("ambiguous_requirements", []) + unverified
+
     for item in data.get("ambiguous_requirements", []):
         evidence = item.get("evidence", "")
         item["evidence_verified"] = verify_evidence(evidence, original)
@@ -241,6 +257,7 @@ __all__ = [
     "escape_html",
     "escape_for_js",
     "verify_evidence",
+    "_has_word",
 ]
 
 
@@ -307,7 +324,8 @@ def generate_client_questionnaire(analysis: Dict[str, Any]) -> Dict[str, Any]:
                 "placeholder": "Please provide specific details...",
                 "validation": {"min_length": 10},
                 "source_item": a.get("item", ""),
-                "source_evidence": a.get("evidence", "")
+                "source_evidence": a.get("evidence", ""),
+                "source_category": a.get("category", "")
             })
         
         questionnaire["sections"].append({
@@ -365,94 +383,60 @@ def _get_validation_for_type(field_type: str) -> Dict[str, Any]:
     return validations.get(field_type, {"type": "string", "min_length": 3})
 
 
-def merge_client_responses(original_analysis: Dict[str, Any], client_responses: Dict[str, Any]) -> Dict[str, Any]:
-    """Merge client's questionnaire responses back into the analysis using exact question IDs."""
-    updated = original_analysis.copy()
-    
-    # Build a lookup map from source_item/source_category to question IDs
-    # This is populated from the questionnaire structure
-    question_map = {}
-    questionnaire = updated.get("_questionnaire")  # We'll need to pass this or reconstruct
-    
-    # For now, use the new field-based matching with source_item
-    # Track which missing items were resolved
-    remaining_missing = []
-    
-    for missing_item in updated.get("missing_information", []):
-        matched = False
-        for key, value in client_responses.items():
-            # Match by source_item stored in the question
-            if key.startswith("missing_") and missing_item.get("item", "") == value.get("source_item", ""):
-                # Actually, we need a different approach - the response key IS the question ID
-                # Let's match by checking if this question ID corresponds to this missing item
-                # We'll use a simpler approach: match by the source_item in the response metadata
-                pass
-    
-    # Better approach: rebuild the matching logic using the new questionnaire structure
-    # The client_responses keys are the question IDs. We need to map them back.
-    # Since we don't have the questionnaire here, we'll match by the item text + category
-    
-    # Create a reverse mapping from the analysis to find which question IDs correspond to which items
-    # For missing items: question ID starts with "missing_{category}"
-    # For ambiguous: question ID starts with "ambiguous_"
-    
-    missing_matched = set()
-    ambiguous_matched = set()
-    
-    for key, response in client_responses.items():
-        if not response:
-            continue
-        key_lower = key.lower()
-        if key_lower.startswith("missing_"):
-            # Extract category from key: missing_timeline_xxx
-            parts = key_lower.split("_")
-            if len(parts) >= 2:
-                cat = parts[1]
-                # Find matching missing item by category
-                for i, missing_item in enumerate(updated.get("missing_information", [])):
-                    if i in missing_matched:
-                        continue
-                    if missing_item.get("category", "").lower() == cat:
-                        updated.setdefault("confirmed_requirements", []).append({
-                            "item": f"{missing_item.get('item')}: {response}",
-                            "category": missing_item.get("category", "General"),
-                            "evidence": f"Client response: {response}",
-                            "evidence_verified": True
-                        })
-                        missing_matched.add(i)
-                        break
-        elif key_lower.startswith("ambiguous_"):
-            # Find matching ambiguous item
-            for i, amb_item in enumerate(updated.get("ambiguous_requirements", [])):
-                if i in ambiguous_matched:
-                    continue
-                # Match by evidence text similarity
-                if amb_item.get("evidence", "").lower() in key_lower or key_lower in amb_item.get("evidence", "").lower():
-                    updated.setdefault("confirmed_requirements", []).append({
-                        "item": f"{amb_item.get('item')} (clarified): {response}",
-                        "category": "Feature",
-                        "evidence": f"Client clarification: {response}",
-                        "evidence_verified": True
-                    })
-                    ambiguous_matched.add(i)
-                    break
-    
-    # Remove matched items
-    updated["missing_information"] = [
-        item for i, item in enumerate(updated.get("missing_information", []))
-        if i not in missing_matched
-    ]
-    updated["ambiguous_requirements"] = [
-        item for i, item in enumerate(updated.get("ambiguous_requirements", []))
-        if i not in ambiguous_matched
-    ]
-    
-    # Add note about client responses
-    if client_responses:
-        updated.setdefault("notes", []).append(
-            f"Client provided {len(client_responses)} responses via questionnaire. Analysis updated accordingly."
-        )
-    
+def merge_client_responses(
+    original_analysis: Dict[str, Any],
+    client_responses: Dict[str, Any],
+    questionnaire: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Attach each answer to the exact item its question was built from."""
+    # Names the scoring engine looks for
+    scoring_names = {"Deliverables": "Deliverable", "Features": "Feature", "Constraints": "Constraint"}
+
+    # Copy the lists so the original analysis is never changed
+    updated = dict(original_analysis)
+    confirmed = list(original_analysis.get("confirmed_requirements", []))
+    missing = list(original_analysis.get("missing_information", []))
+    ambiguous = list(original_analysis.get("ambiguous_requirements", []))
+    checklist = list(original_analysis.get("deliverables_checklist", []))
+    notes = list(original_analysis.get("notes", []))
+    answered = 0
+
+    for section in questionnaire.get("sections", []):
+        for field in section.get("fields", []):
+            answer = client_responses.get(field["id"])
+            if not answer:
+                continue
+
+            source = field.get("source_item", "")
+            is_missing = field["id"].startswith("missing_")
+            pool = missing if is_missing else ambiguous
+            match = next((x for x in pool if x.get("item", "") == source), None)
+            if match is None:
+                continue
+            pool.remove(match)
+
+            raw = field.get("source_category") or ("General" if is_missing else "Feature")
+            category = scoring_names.get(raw, raw)
+            confirmed.append({
+                "item": f"{source}: {answer}" if is_missing else f"{source} (clarified): {answer}",
+                "category": category,
+                "evidence": f"Client response: {answer}",
+                "evidence_verified": True,
+            })
+            if category == "Deliverable":
+                checklist.append({"deliverable": f"{source}: {answer}", "status": "Confirmed"})
+            answered += 1
+
+    if answered:
+        notes.append(f"Client answered {answered} question(s). Analysis updated.")
+
+    updated.update(
+        confirmed_requirements=confirmed,
+        missing_information=missing,
+        ambiguous_requirements=ambiguous,
+        deliverables_checklist=checklist,
+        notes=notes,
+    )
     return updated
 
 
@@ -690,10 +674,10 @@ def estimate_cost_timeline(analysis: Dict[str, Any]) -> Dict[str, Any]:
     ambiguous = analysis.get("ambiguous_requirements", [])
     missing = analysis.get("missing_information", [])
     deliverables = analysis.get("deliverables_checklist", [])
-    
+
     # Base complexity scoring
     complexity_score = 0
-    
+
     # Count confirmed deliverables by type
     deliverable_types = set()
     feature_count = 0
@@ -705,46 +689,45 @@ def estimate_cost_timeline(analysis: Dict[str, Any]) -> Dict[str, Any]:
     has_integration = False
     has_realtime = False
     has_ai = False
-    
+
     for item in confirmed:
         text = item.get("item", "").lower()
         evidence = item.get("evidence", "").lower()
         combined = f"{text} {evidence}"
-        
-        if "website" in combined or "web app" in combined:
+
+        if _has_word(combined, "website", "web app"):
             deliverable_types.add("web")
             complexity_score += 2
-        if "mobile app" in combined or "ios" in combined or "android" in combined:
+        if _has_word(combined, "mobile app", "ios", "android"):
             deliverable_types.add("mobile")
             has_mobile = True
             complexity_score += 4
-        if "admin" in combined or "dashboard" in combined or "panel" in combined:
+        if _has_word(combined, "admin", "dashboard", "panel"):
             deliverable_types.add("dashboard")
             has_dashboard = True
             complexity_score += 3
-        if "api" in combined or "backend" in combined:
+        if _has_word(combined, "api", "backend"):
             deliverable_types.add("api")
             has_api = True
             complexity_score += 2
-        if "payment" in combined or "stripe" in combined or "paypal" in combined or "razorpay" in combined:
+        if _has_word(combined, "payment", "stripe", "paypal", "razorpay"):
             has_payment = True
             complexity_score += 2
-        if "auth" in combined or "login" in combined or "signup" in combined or "oauth" in combined:
+        if _has_word(combined, "auth", "authentication", "login", "signup", "oauth"):
             has_auth = True
             complexity_score += 1
-        if "real-time" in combined or "realtime" in combined or "websocket" in combined or "live" in combined:
+        if _has_word(combined, "real-time", "realtime", "websocket", "live"):
             has_realtime = True
             complexity_score += 3
-        # Use word-boundary regex to avoid false positives (e.g., "email" contains "ai", "html" contains "ml")
-        if re.search(r"\bai\b", combined) or re.search(r"\bml\b", combined) or "machine learning" in combined or "chatbot" in combined:
+        if _has_word(combined, "ai", "ml", "machine learning", "chatbot"):
             has_ai = True
             complexity_score += 5
-        if "integration" in combined or "third-party" in combined or "webhook" in combined:
+        if _has_word(combined, "integration", "third-party", "webhook"):
             has_integration = True
             complexity_score += 2
-        if "e-commerce" in combined or "ecommerce" in combined or "shop" in combined or "store" in combined:
+        if _has_word(combined, "e-commerce", "ecommerce", "shop", "shopping", "store"):
             complexity_score += 3
-        if "multi-vendor" in combined or "marketplace" in combined:
+        if _has_word(combined, "multi-vendor", "marketplace"):
             complexity_score += 4
     
     # Count features
@@ -933,7 +916,7 @@ def simulate_scope_change(
     }
     
     for keyword, impact_data in feature_keywords.items():
-        if keyword in change_description.lower():
+        if _has_word(change_description.lower(), keyword):
             impact["timeline_multiplier"] = max(impact["timeline_multiplier"], impact_data["timeline"])
             impact["cost_multiplier"] = max(impact["cost_multiplier"], impact_data["cost"])
             impact["team_additions"].extend(impact_data.get("team", []))
