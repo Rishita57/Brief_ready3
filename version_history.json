@@ -1,0 +1,28 @@
+[
+  {
+    "version": "1.0.0",
+    "date": "2024-12-13",
+    "author": "BriefReady Team",
+    "changes": [
+      "Initial release",
+      "Gemini Flash integration with structured JSON output",
+      "Deterministic 5-pillar scoring engine (20/25/25/15/15)",
+      "7-tab dashboard: Overview, Confirmed, Ambiguous, Missing, Questions, Deliverables, Final Brief",
+      "Multilanguage support: English, Hindi (Devanagari), Hinglish auto-detection",
+      "Client Questionnaire system for missing info collection",
+      "Risk Flags engine: 10 automated detectors + contradiction detection",
+      "Export: Markdown, Plain Text, Clipboard copy"
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "date": "2024-12-13",
+    "author": "BriefReady Team",
+    "changes": [
+      "Added PDF export with professional branding",
+      "Added version history tracking system",
+      "Enhanced risk flags with contradiction detection",
+      "Improved Hinglish/Hindi detection accuracy"
+    ]
+  }
+]
