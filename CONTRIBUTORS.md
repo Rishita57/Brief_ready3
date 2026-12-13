@@ -5,7 +5,7 @@
 ---
 
 ### Team Member 1
-- **Name:** `[Team Member 1 Name]`
+- **Name:** `Rishita Dey`
 - **Role:** Product Lead & UX Designer
 - **Contributions:**
   - Defined problem framing, anti-assumption scoping framework, and user workflow.
@@ -15,19 +15,9 @@
 ---
 
 ### Team Member 2
-- **Name:** `[Team Member 2 Name]`
+- **Name:** `Eshika Garai`
 - **Role:** AI Engineer & Backend Architect
 - **Contributions:**
   - Integrated Google Gemini 2.5 Flash API with strict JSON schema validation (`core/analyzer.py`).
   - Engineered prompt guardrails to enforce verbatim evidence quotes and prevent hallucinated scope.
   - Built the deterministic Project Completeness Score rubric (`core/scoring.py`) and brief formatter (`core/brief_builder.py`).
-
----
-
-### Team Member 3
-- **Name:** `[Team Member 3 Name]`
-- **Role:** Full-Stack Developer & Deployment Lead
-- **Contributions:**
-  - Implemented Streamlit session state management, inline brief editing, clipboard copy, and `.md`/`.txt` export pipelines (`app.py`).
-  - Built Pandas data tables for clarification questions and completeness rubric breakdowns.
-  - Configured environment secrets, repository structure, and Streamlit Cloud deployment.
