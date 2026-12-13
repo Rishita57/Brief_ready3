@@ -75,8 +75,8 @@ Output Dashboard (Interactive Tabs + Clipboard / MD / TXT / PDF Export)
 ### Local Setup
 ```bash
 # 1. Clone & enter
-git clone https://github.com/your-username/briefready.git
-cd briefready
+git clone https://github.com/Rishita57/Brief_ready3.git
+cd Brief_ready3
 
 # 2. Virtual environment
 python -m venv venv
@@ -269,7 +269,7 @@ MIT License — Free for personal and commercial use.
 </p>
 
 <p align="center">
-  <a href="https://github.com/your-username/briefready/issues">Report Bug</a> •
-  <a href="https://github.com/your-username/briefready/issues">Request Feature</a> •
-  <a href="https://github.com/your-username/briefready/blob/main/CONTRIBUTORS.md">Contributors</a>
+  <a href="https://github.com/Rishita57/Brief_ready3/issues">Report Bug</a> •
+  <a href="https://github.com/Rishita57/Brief_ready3/issues">Request Feature</a> •
+  <a href="https://github.com/Rishita57/Brief_ready3/blob/main/CONTRIBUTORS.md">Contributors</a>
 </p>
