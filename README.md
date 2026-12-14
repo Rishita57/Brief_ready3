@@ -21,9 +21,8 @@
 | 🎯 **Three-Tier Analysis** | Confirmed (verbatim quotes) / Ambiguous (risk explanations) / Missing (impact assessment) |
 | 📊 **Deterministic Scoring** | 5-pillar rubric (Timeline 20%, Deliverables 25%, Features 25%, Responsibilities 15%, Constraints 15%) |
 | 🚩 **Risk Engine** | 10 automated detectors + contradiction detection (Speed vs Quality, Budget vs Features, Simple vs Complex) |
-| 💰 **Cost & Timeline Estimator** | Complexity-based: tiers, phases, team composition, USD/INR ranges |
-| 🔮 **Scope Drift Simulator** | What-If analysis: type scope change → instant impact on timeline, cost, team, risks + change order template |
-| 🔗 **Client Portal** | Shareable read-only questionnaire (Coming Soon — requires backend) + local questionnaire generation |
+| 💰 **Cost & Timeline Estimator** | Complexity-based: phases, word-boundary feature detection |
+| 🔮 **Scope Drift Simulator** | What-If analysis: type scope change → instant impact on timeline, cost, risks + change order template |
 | 📄 **Professional Exports** | Markdown, Plain Text, **Professional PDF**, JSON, Clipboard |
 | 🌐 **Multilanguage Support** | Auto-detects English, Hindi (Devanagari), Hinglish (Romanized) |
 | 🛡️ **Anti-Assumption Guardrails** | Never presents assumptions as facts; every confirmed item has verbatim evidence with verification |
@@ -35,7 +34,7 @@
 ```text
 User
  ↓
-Streamlit UI (Modern SaaS Theme + Animations + 12 Tabs)
+Streamlit UI (Modern SaaS Theme + Animations + 11 Tabs)
  ↓
 Gemini Analysis Engine (Gemini Flash + Structured JSON via google-genai SDK)
  ↓
@@ -49,8 +48,6 @@ Cost & Timeline Estimator (Complexity-Based, Word-Boundary Feature Detection)
  ↓
 Scope Drift Simulator (What-If Analysis)
  ↓
-Client Portal (Questionnaire Generation + Local Preview)
- ↓
 Brief Generator (Markdown + Plain Text + PDF)
  ↓
 Output Dashboard (Interactive Tabs + Clipboard / MD / TXT / PDF Export)
@@ -61,7 +58,7 @@ Output Dashboard (Interactive Tabs + Clipboard / MD / TXT / PDF Export)
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Python 3.10+
+- Python 3.11
 - Gemini API Key ([Get one free](https://aistudio.google.com/apikey))
 
 ### Local Setup
@@ -123,7 +120,7 @@ briefready/
 │   └── scoring.py               # Deterministic 5-pillar scoring
 ├── tests/
 │   └── test_core.py             # 11 unit tests (all passing)
-├── app.py                       # Main Streamlit app (12 tabs, demo flow)
+├── app.py                       # Main Streamlit app (11 tabs, demo flow)
 ├── requirements.txt
 ├── .env.example
 ├── .gitignore
@@ -168,19 +165,12 @@ Input: "Add mobile app with push notifications"
 → Change Order Template (Markdown) ready for client
 ```
 
-### 4. **Client Portal** 🔗
-- **Current state**: Questionnaire generation (fully functional locally)
-- **Coming Soon**: Shareable read-only link (requires backend database)
-- Client answers questionnaire inline
-- Responses auto-merge back into analysis
-- No account required for client
-
-### 5. **Multilanguage Intelligence** 🌐
+### 4. **Multilanguage Intelligence** 🌐
 Auto-detects & processes: **English**, **Hindi (Devanagari)**, **Hinglish (Romanized)**
 - Evidence quotes preserved in original script
 - Analysis output in English
 
-### 6. **Word-Boundary Feature Detection** 🔍
+### 5. **Word-Boundary Feature Detection** 🔍
 Cost estimator uses regex word boundaries (`\bai\b`, `\bml\b`) — prevents false positives like "email" → AI or "html" → ML.
 
 ---

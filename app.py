@@ -1360,7 +1360,7 @@ if nav_section == "🚀 Brief Generator":
         # Original Client Message Section
         st.markdown('<div class="card animate-fade-in stagger-1">', unsafe_allow_html=True)
         st.markdown('<div class="card-header">📄 Original Client Message</div>', unsafe_allow_html=True)
-        original_text = escape_html(analysis.get("original_request", ""))
+        original_text = escape_html(analysis.get("original_request", "")).replace("\n", "<br>")
         st.markdown(f"""
         <div style="background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; font-family: 'Inter', sans-serif; line-height: 1.7; color: var(--text); white-space: pre-wrap;">
             {original_text}
@@ -1819,6 +1819,7 @@ if nav_section == "🚀 Brief Generator":
                             st.session_state.breakdown = breakdown
                             st.session_state.suggestions = suggestions
                             st.session_state.editable_brief = brief
+                            st.session_state.brief_version = st.session_state.get("brief_version", 0) + 1
 
                             st.session_state.risk_flags = generate_risk_flags(updated_analysis)
                             st.session_state.pop("cost_estimate", None)
@@ -1828,24 +1829,22 @@ if nav_section == "🚀 Brief Generator":
             else:
                 st.info("No questionnaire needed — all critical information was provided!")
 
+            # --- COPY QUESTIONS + PASTE REPLY ---
+            if questions:
+                message = questions_message(questions)
+                render_copy_button(message, "📋 Copy questions as a message")
+
+                version = st.session_state.get("brief_version", 0)
+                reply = st.text_area("Paste the client's reply", key=f"client_reply_{version}")
+                if st.button("🔁 Update brief with reply", disabled=not reply.strip()):
+                    combined = analysis["original_request"] + "\n\nClient's reply:\n" + reply.strip()
+                    try:
+                        run_analysis(combined, effective_api_key, questions_sent=message)
+                        st.rerun()
+                    except (ValueError, RuntimeError) as e:
+                        st.error(f"❌ {e}")
+
             st.markdown('</div>', unsafe_allow_html=True)
-
-        # --- COPY QUESTIONS + PASTE REPLY ---
-        if questions:
-            message = questions_message(questions)
-            render_copy_button(message, "📋 Copy questions as a message")
-
-            version = st.session_state.get("brief_version", 0)
-            reply = st.text_area("Paste the client's reply", key=f"client_reply_{version}")
-            if st.button("🔁 Update brief with reply", disabled=not reply.strip()):
-                combined = analysis["original_request"] + "\n\nClient's reply:\n" + reply.strip()
-                try:
-                    run_analysis(combined, effective_api_key, questions_sent=message)
-                    st.rerun()
-                except (ValueError, RuntimeError) as e:
-                    st.error(f"❌ {e}")
-
-        st.markdown('</div>', unsafe_allow_html=True)
 
         # --- TAB 9: RISK FLAGS ---
         with tab9:
@@ -2158,7 +2157,7 @@ elif nav_section == "🏗️ Architecture & Tech":
     | Decision | Choice | Rationale |
     | :--- | :--- | :--- |
     | **Framework** | Streamlit | Python-native reactive framework; rapid polished dashboard |
-    | **AI Model** | Google Gemini Flash (`google-genai` SDK v3.9.0) | Fast, low-latency with native JSON output |
+    | **AI Model** | Google Gemini Flash (`google-genai` SDK v2.33.0) | Fast, low-latency with native JSON output |
     | **Scoring** | Deterministic Python 5-pillar rubric | No AI hallucination; transparent weights |
     | **Data Storage** | `st.session_state` (stateless) | Privacy-first; no data retention |
     | **Export** | Markdown + Plain Text + PDF (Noto fonts) | Multiple formats for different workflows |
@@ -2169,8 +2168,8 @@ elif nav_section == "🏗️ Architecture & Tech":
     st.markdown("### 🤖 AI & External Services Disclosure")
     st.markdown("""
     - **AI Model:** Google `gemini-flash-latest`
-    - **SDK:** `google-genai` (new generation SDK) v3.9.0
-    - **Libraries:** `streamlit==1.68.0`, `fpdf2==2.9.0`, `uharfbuzz==0.57.0`, `python-dotenv>=1.0.1`
+    - **SDK:** `google-genai` (new generation SDK) v2.33.0
+    - **Libraries:** `streamlit==1.65.0`, `fpdf2==2.8.9`, `uharfbuzz==0.56.4`, `python-dotenv>=1.0.1`
     - **External Services:** Google Gemini API, Streamlit Community Cloud
     - **Datasets:** No external datasets. All analysis operates on user-provided requests in real time.
     """)
